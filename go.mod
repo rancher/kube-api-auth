@@ -1,6 +1,6 @@
 module github.com/rancher/kube-api-auth
 
-go 1.27.4
+go 1.27.5
 
 replace (
 	go.opentelemetry.io/otel/sdk => go.opentelemetry.io/otel/sdk v1.47.0
