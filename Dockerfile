@@ -1,4 +1,4 @@
-ARG GO_IMAGE=registry.suse.com/bci/golang:1.27
+ARG GO_IMAGE=ghcr.io/rancher/ci-image/go1.27:1.27.5
 ARG BUILD_IMAGE=registry.suse.com/bci/bci-micro:16.0
 ARG BASE_IMAGE=registry.suse.com/bci/bci-nano:16.0
 ARG BASE_DIGEST
@@ -42,7 +42,13 @@ COPY --from=go-build /out/kube-api-auth /usr/bin/
 
 USER $user
 
-LABEL org.opencontainers.image.base.name="${BASE_IMAGE}" \
+# version, revision and created are set at build time, see the Makefile
+LABEL org.opencontainers.image.title="kube-api-auth" \
+      org.opencontainers.image.description="Rancher kube-api-auth service" \
+      org.opencontainers.image.source="https://github.com/rancher/kube-api-auth" \
+      org.opencontainers.image.url="https://github.com/rancher/kube-api-auth" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.base.name="${BASE_IMAGE}" \
       org.opencontainers.image.base.digest="${BASE_DIGEST}"
 
 CMD ["kube-api-auth"]

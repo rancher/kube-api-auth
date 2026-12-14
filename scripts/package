@@ -17,6 +17,6 @@ if echo $TAG | grep -q dirty; then
 fi
 
 IMAGE=${REPO}/kube-api-auth:${TAG}
-docker build --build-arg VERSION=${VERSION} -t ${IMAGE} .
+docker build --platform linux/${ARCH} --build-arg VERSION=${VERSION} -t ${IMAGE} .
 echo ${IMAGE} > dist/images
 echo Built ${IMAGE}

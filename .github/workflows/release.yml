@@ -45,8 +45,9 @@ jobs:
           make-target: push-image
 
       # Release candidates and other pre-releases are never pushed to Prime.
+      # Tags are checked for "-rc", published GitHub releases for the pre-release flag.
       - name: Retrieve Prime Registry Credentials From Vault
-        if: ${{ !contains(github.ref_name, '-rc') }}
+        if: ${{ !contains(github.ref_name, '-rc') && !github.event.release.prerelease }}
         uses: rancher-eio/read-vault-secrets@0da85151ad1f19ed7986c41587e45aac1ace74b6 # v3
         with:
           secrets: |
@@ -55,7 +56,7 @@ jobs:
             secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials password | PRIME_REGISTRY_PASSWORD
 
       - name: Push image to Prime registry
-        if: ${{ !contains(github.ref_name, '-rc') }}
+        if: ${{ !contains(github.ref_name, '-rc') && !github.event.release.prerelease }}
         uses: rancher/ecm-distro-tools/actions/publish-image@cb28a7b51677fcc87dd985679e78e0fe51e1f9af # master
         with:
           image: kube-api-auth

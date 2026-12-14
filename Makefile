@@ -33,6 +33,9 @@ push-image:
 		$(BUILDX_ARGS) \
 		--platform=$(TARGET_PLATFORMS) \
 		--build-arg VERSION=$(TAG) \
+		--label org.opencontainers.image.version=$(TAG) \
+		--label org.opencontainers.image.revision=$$(git rev-parse HEAD) \
+		--label org.opencontainers.image.created=$$(date -u +%Y-%m-%dT%H:%M:%SZ) \
 		--build-arg BASE_IMAGE="$$base_image" \
 		--build-arg BASE_DIGEST="$$base_digest" \
 		--tag $(IMAGE_NAME) \
