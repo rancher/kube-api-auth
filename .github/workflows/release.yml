@@ -76,20 +76,11 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Build and stage
-        env:
-          GOOS: ${{ steps.prepare.outputs.GOOS }}
-          GOARCH: ${{ steps.prepare.outputs.GOARCH }}
-        run: |
-          ./scripts/build
-          # Stage binary for packaging step
-          cp -r ./bin/* ./package/
-
       - name: Resolve BCI base image
         id: bci
         run: |
-          BASE_TAG=$(awk -F= '/^ARG BASE_IMAGE=/ {print $2; exit}' package/Dockerfile)
-          [ -n "$BASE_TAG" ] || { echo "could not parse BASE_IMAGE from package/Dockerfile" >&2; exit 1; }
+          BASE_TAG=$(awk -F= '/^ARG BASE_IMAGE=/ {print $2; exit}' Dockerfile)
+          [ -n "$BASE_TAG" ] || { echo "could not parse BASE_IMAGE from Dockerfile" >&2; exit 1; }
           DIGEST=$(docker buildx imagetools inspect "$BASE_TAG" \
             --format '{{.Manifest.Digest}}')
           REF=$(docker buildx imagetools inspect "$BASE_TAG" --format '{{json .Image}}' \
@@ -102,11 +93,12 @@ jobs:
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: package
-          file: package/Dockerfile
+          context: .
+          file: Dockerfile
           platforms: ${{ matrix.os }}/${{ matrix.arch }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
+            VERSION=${{ github.ref_name }}
             BASE_IMAGE=${{ steps.bci.outputs.BASE_IMAGE }}
             BASE_DIGEST=${{ steps.bci.outputs.BASE_DIGEST }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true

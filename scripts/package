@@ -7,7 +7,7 @@ ARCH=${ARCH:-"amd64"}
 SUFFIX=""
 [ "${ARCH}" != "amd64" ] && SUFFIX="_${ARCH}"
 
-cd $(dirname $0)/../package
+cd $(dirname $0)/..
 
 TAG=${TAG:-${VERSION}${SUFFIX}}
 REPO=${REPO:-rancher}
@@ -16,9 +16,7 @@ if echo $TAG | grep -q dirty; then
     TAG=dev
 fi
 
-cp ../bin/kube-api-auth .
-
 IMAGE=${REPO}/kube-api-auth:${TAG}
-docker build -t ${IMAGE} .
-echo ${IMAGE} > ../dist/images
+docker build --build-arg VERSION=${VERSION} -t ${IMAGE} .
+echo ${IMAGE} > dist/images
 echo Built ${IMAGE}
