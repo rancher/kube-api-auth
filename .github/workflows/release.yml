@@ -1,5 +1,7 @@
 name: CI Build And Publish Release
 
+# The workflow file name and the tag refs are part of the identity in the
+# image signatures, do not rename this file or publish from branches.
 on:
   push:
     tags:
@@ -11,121 +13,18 @@ on:
 permissions:
   contents: read
 
-env:
-  IMAGE: rancher/kube-api-auth
-
 jobs:
-  push:
+  publish:
     permissions:
       contents: read
-      id-token: write # this is important, it's how we authenticate with Vault
+      id-token: write # Vault authentication and keyless image signing
     runs-on: ubuntu-latest
-    container:
-      image: ghcr.io/rancher/ci-image/go1.27:1.27.5
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - linux
-        arch:
-          - amd64
-          - arm64
     steps:
-      - name: Prepare Matrix Instance
-        id: prepare
-        env:
-          GOOS: ${{ matrix.os }}
-          GOARCH: ${{ matrix.arch }}
-        run: |
-          echo "PLATFORM_PAIR=$GOOS-$GOARCH"
-          echo "PLATFORM_PAIR=$GOOS-$GOARCH" >> "$GITHUB_OUTPUT"
-          echo "GOOS=$GOOS"
-          echo "GOOS=$GOOS"     >> "$GITHUB_OUTPUT"
-          echo "GOARCH=$GOARCH"
-          echo "GOARCH=$GOARCH" >> "$GITHUB_OUTPUT"
-          echo "ARCH=$GOARCH"
-          echo "ARCH=$GOARCH"   >> "$GITHUB_OUTPUT"
-
-      - name: Retrieve Docker Hub Credentials From Vault
-        uses: rancher-eio/read-vault-secrets@0da85151ad1f19ed7986c41587e45aac1ace74b6 # v3
-        with:
-          secrets: |
-            secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials username | DOCKERHUB_USERNAME ;
-            secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials password | DOCKERHUB_PASSWORD
-
-      - name: Login to Docker Hub
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ env.DOCKERHUB_USERNAME }}
-          password: ${{ env.DOCKERHUB_PASSWORD }}
-
       - name: Get Sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Docker Meta Data Setup
-        id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ${{ env.IMAGE }}
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Resolve BCI base image
-        id: bci
-        run: |
-          BASE_TAG=$(awk -F= '/^ARG BASE_IMAGE=/ {print $2; exit}' Dockerfile)
-          [ -n "$BASE_TAG" ] || { echo "could not parse BASE_IMAGE from Dockerfile" >&2; exit 1; }
-          DIGEST=$(docker buildx imagetools inspect "$BASE_TAG" \
-            --format '{{.Manifest.Digest}}')
-          REF=$(docker buildx imagetools inspect "$BASE_TAG" --format '{{json .Image}}' \
-            | jq -er '[.[].config.Labels."org.opensuse.reference"] | unique
-                | if length == 1 then .[0] else error("base image ref differs across platforms") end')
-          echo "BASE_IMAGE=$REF"     >> "$GITHUB_OUTPUT"
-          echo "BASE_DIGEST=$DIGEST" >> "$GITHUB_OUTPUT"
-
-      - name: Build image and push by digest
-        id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: Dockerfile
-          platforms: ${{ matrix.os }}/${{ matrix.arch }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            VERSION=${{ github.ref_name }}
-            BASE_IMAGE=${{ steps.bci.outputs.BASE_IMAGE }}
-            BASE_DIGEST=${{ steps.bci.outputs.BASE_DIGEST }}
-          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
-
-      - name: Export digest
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: |
-          mkdir -p /tmp/digests
-          touch "/tmp/digests/${DIGEST#sha256:}"
-
-      - name: Upload digest
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: digests-${{ steps.prepare.outputs.PLATFORM_PAIR }}
-          path: /tmp/digests/*
-          if-no-files-found: error
-          retention-days: 1
-
-  merge:
-    permissions:
-      contents: read
-      id-token: write # this is important, it's how we authenticate with Vault
-    runs-on: ubuntu-latest
-    needs:
-      - push
-    steps:
       - name: Retrieve Docker Hub Credentials From Vault
         uses: rancher-eio/read-vault-secrets@0da85151ad1f19ed7986c41587e45aac1ace74b6 # v3
         with:
@@ -133,48 +32,49 @@ jobs:
             secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials username | DOCKERHUB_USERNAME ;
             secret/data/github/repo/${{ github.repository }}/dockerhub/rancher/credentials password | DOCKERHUB_PASSWORD
 
-      - name: Login to Docker Hub
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      - name: Push image to public registry
+        uses: rancher/ecm-distro-tools/actions/publish-image@cb28a7b51677fcc87dd985679e78e0fe51e1f9af # master
         with:
-          username: ${{ env.DOCKERHUB_USERNAME }}
-          password: ${{ env.DOCKERHUB_PASSWORD }}
+          image: kube-api-auth
+          tag: ${{ github.ref_name }}
+          platforms: linux/amd64,linux/arm64
+          push-to-prime: false
+          public-repo: rancher
+          public-username: ${{ env.DOCKERHUB_USERNAME }}
+          public-password: ${{ env.DOCKERHUB_PASSWORD }}
+          make-target: push-image
 
-      - name: Download digests
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      # Release candidates and other pre-releases are never pushed to Prime.
+      - name: Retrieve Prime Registry Credentials From Vault
+        if: ${{ !contains(github.ref_name, '-rc') }}
+        uses: rancher-eio/read-vault-secrets@0da85151ad1f19ed7986c41587e45aac1ace74b6 # v3
         with:
-          path: /tmp/digests
-          pattern: digests-*
-          merge-multiple: true
+          secrets: |
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials registry | PRIME_REGISTRY ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials username | PRIME_REGISTRY_USERNAME ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials password | PRIME_REGISTRY_PASSWORD
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Docker meta
-        id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+      - name: Push image to Prime registry
+        if: ${{ !contains(github.ref_name, '-rc') }}
+        uses: rancher/ecm-distro-tools/actions/publish-image@cb28a7b51677fcc87dd985679e78e0fe51e1f9af # master
         with:
-          images: ${{ env.IMAGE }}
-
-      - name: Create manifest list and push
-        working-directory: /tmp/digests
-        run: |
-          docker buildx imagetools create \
-            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(printf "${IMAGE}@sha256:%s " *)
-
-      - name: Inspect image
-        env:
-          VERSION: ${{ steps.meta.outputs.version }}
-        run: |
-          docker buildx imagetools inspect "${IMAGE}:${VERSION}"
+          image: kube-api-auth
+          tag: ${{ github.ref_name }}
+          platforms: linux/amd64,linux/arm64
+          skip-buildx-setup: true
+          push-to-public: false
+          prime-repo: rancher
+          prime-registry: ${{ env.PRIME_REGISTRY }}
+          prime-username: ${{ env.PRIME_REGISTRY_USERNAME }}
+          prime-password: ${{ env.PRIME_REGISTRY_PASSWORD }}
+          prime-make-target: push-prime-image
 
   dispatch:
     name: Dispatch Rancher upgrade
     runs-on: ubuntu-latest
     if: ${{ github.event_name == 'push' }}
     needs:
-      - push
-      - merge
+      - publish
     permissions:
       contents: read
       id-token: write
