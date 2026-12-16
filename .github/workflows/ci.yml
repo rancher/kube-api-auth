@@ -96,17 +96,6 @@ jobs:
       with:
         persist-credentials: false
 
-    - name: Cache Go modules and build cache
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: |
-          ~/.cache/go-build
-          ~/go/pkg/mod
-        key: ${{ runner.os }}-go-${{ matrix.arch }}-${{ hashFiles('**/go.sum') }}
-        restore-keys: |
-          ${{ runner.os }}-go-${{ matrix.arch }}-
-          ${{ runner.os }}-go-
-
     - name: Determine Tag
       id: get-TAG
       run: |
@@ -114,14 +103,8 @@ jobs:
         echo "TAG=$TAG"
         echo "TAG=$TAG" >> "$GITHUB_OUTPUT"
 
-    - name: Build
-      env:
-        GOOS: ${{ steps.prepare.outputs.GOOS }}
-        GOARCH: ${{ steps.prepare.outputs.GOARCH }}
-      run: |
-        ./scripts/build
-        echo Stage binary for packaging step
-        cp -rv ./bin/* ./package/
+    - name: Set up QEMU
+      uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -129,8 +112,8 @@ jobs:
     - name: Resolve BCI base image
       id: bci
       run: |
-        BASE_TAG=$(awk -F= '/^ARG BASE_IMAGE=/ {print $2; exit}' package/Dockerfile)
-        [ -n "$BASE_TAG" ] || { echo "could not parse BASE_IMAGE from package/Dockerfile" >&2; exit 1; }
+        BASE_TAG=$(awk -F= '/^ARG BASE_IMAGE=/ {print $2; exit}' Dockerfile)
+        [ -n "$BASE_TAG" ] || { echo "could not parse BASE_IMAGE from Dockerfile" >&2; exit 1; }
         DIGEST=$(docker buildx imagetools inspect "$BASE_TAG" \
           --format '{{.Manifest.Digest}}')
         REF=$(docker buildx imagetools inspect "$BASE_TAG" --format '{{json .Image}}' \
@@ -142,10 +125,14 @@ jobs:
     - name: Package up into container image
       uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
       with:
-        context: package
+        context: .
         push: false
+        platforms: ${{ matrix.os }}/${{ matrix.arch }}
+        cache-from: type=gha,scope=${{ matrix.arch }}
+        cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
         tags: ${{ env.IMAGE }}:${{ steps.get-TAG.outputs.TAG }}-${{ steps.prepare.outputs.ARCH }}
-        file: package/Dockerfile
+        file: Dockerfile
         build-args: |
+          VERSION=${{ steps.get-TAG.outputs.TAG }}
           BASE_IMAGE=${{ steps.bci.outputs.BASE_IMAGE }}
           BASE_DIGEST=${{ steps.bci.outputs.BASE_DIGEST }}
